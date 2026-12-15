@@ -1071,7 +1071,28 @@ body {
   height: 22px;
 }
 
-/* Media Queries for Mobile Responsiveness */
+/* Media Queries for Mobile & Desktop Bottom Bar Responsiveness */
+@media (min-width: 769px) {
+  body {
+    padding-bottom: 84px;
+  }
+
+  .mobile-nav {
+    display: flex;
+    width: fit-content;
+    min-width: 380px;
+    left: 50%;
+    right: auto;
+    bottom: 14px;
+    transform: translateX(-50%);
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    padding: 0.5rem 2rem;
+    gap: 2.25rem;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  }
+}
+
 @media (max-width: 768px) {
   body {
     padding-bottom: 75px;

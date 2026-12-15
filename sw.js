@@ -1,5 +1,5 @@
-// Service Worker v27 - Bulk Doc Thumbnail Fix & Cache Bust
-const CACHE_NAME = 'vehicle-ex-v27';
+// Service Worker v28 - Multi-Photo Picker Fix & Bottom Nav Bulk Sort
+const CACHE_NAME = 'vehicle-ex-v28';
 const ASSETS = [
   './',
   './index.html',

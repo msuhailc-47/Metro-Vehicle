@@ -876,7 +876,7 @@ function setupEventListeners() {
     });
   }
 
-  bindMobileNav('mobNavAdd', () => openVehicleModal());
+  bindMobileNav('mobNavBulk', () => openBulkDocSortModal());
   bindMobileNav('mobNavNotif', () => openNotifModal());
   bindMobileNav('mobNavHome', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
   bindMobileNav('mobNavCalendar', () => openCalendarModal());
@@ -920,15 +920,21 @@ function setupEventListeners() {
 
   // File selection inputs - listen for changes
   document.getElementById('fileInput').addEventListener('change', handleFileInputChange);
+  const filePhotosEl = document.getElementById('filePhotosInput');
+  if (filePhotosEl) filePhotosEl.addEventListener('change', handleFileInputChange);
   document.getElementById('nativeCameraInput').addEventListener('change', handleFileInputChange);
 
   // Document Manager Extra Uploads
+  const extraPhotosEl = document.getElementById('extraPhotosInput');
+  if (extraPhotosEl) extraPhotosEl.addEventListener('change', handleExtraFileInputChange);
   const extraFileEl = document.getElementById('extraFileInput');
   if (extraFileEl) extraFileEl.addEventListener('change', handleExtraFileInputChange);
   const extraCamEl = document.getElementById('extraCameraInput');
   if (extraCamEl) extraCamEl.addEventListener('change', handleExtraFileInputChange);
 
   // Bulk Multi-Vehicle Document Sorter Inputs
+  const bulkPhotosEl = document.getElementById('bulkDocPhotosInput');
+  if (bulkPhotosEl) bulkPhotosEl.addEventListener('change', handleBulkSortFileInput);
   const bulkFileEl = document.getElementById('bulkDocFileInput');
   if (bulkFileEl) bulkFileEl.addEventListener('change', handleBulkSortFileInput);
   const bulkCamEl = document.getElementById('bulkDocCameraInput');
@@ -1173,12 +1179,12 @@ async function handleSaveAndAddNext() {
 
 // File Input Handler with Cloudinary Upload
 async function handleFileInputChange(e) {
-  const files = e.target.files;
-  if (!files || files.length === 0) return;
+  const files = Array.from(e.target.files || []);
+  e.target.value = ''; // Reset immediately after capturing array so same files can be picked again safely
+  if (files.length === 0) return;
 
   if (tempAttachedFiles.length + files.length > 10) {
     alert(`You can attach up to 10 files. Currently have ${tempAttachedFiles.length}, trying to add ${files.length}.`);
-    e.target.value = ''; // Reset so they can try again
     return;
   }
 
@@ -1208,8 +1214,7 @@ async function handleFileInputChange(e) {
     });
   }
 
-  // CRITICAL: Reset input value so the same input can trigger 'change' again for subsequent uploads
-  e.target.value = '';
+  // Input already cleared immediately after FileList copy
 
   updateFormFileCountText();
   renderFormAttachedPreview();
@@ -1646,8 +1651,9 @@ async function handleUploadExtraDoc() {
 }
 
 async function handleExtraFileInputChange(e) {
-  const files = e.target.files;
-  if (!files || files.length === 0) return;
+  const files = Array.from(e.target.files || []);
+  e.target.value = '';
+  if (files.length === 0) return;
 
   const vehicle = await db.getVehicle(currentDocManagerVehicleId);
   if (!vehicle) return;
@@ -1693,7 +1699,6 @@ async function handleExtraFileInputChange(e) {
     if (notice) notice.remove();
   }
 
-  e.target.value = '';
   renderDocList(vehicle);
 }
 
@@ -4496,8 +4501,9 @@ function pickDefaultDateForBulkItem(dates, category) {
 }
 
 async function handleBulkSortFileInput(e) {
-  const files = e.target.files;
-  if (!files || files.length === 0) return;
+  const files = Array.from(e.target.files || []);
+  e.target.value = '';
+  if (files.length === 0) return;
 
   const progressWrap = document.getElementById('bulkScanProgressWrap');
   const statusEl = document.getElementById('bulkScanStatusText');
@@ -4576,7 +4582,6 @@ async function handleBulkSortFileInput(e) {
     if (progressWrap) progressWrap.style.display = 'none';
   }, 900);
 
-  e.target.value = '';
   renderBulkSortItems();
 }
 
