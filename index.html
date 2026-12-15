@@ -143,6 +143,10 @@
           Add Vehicle
         </button>
 
+        <button class="secondary-btn" id="openBulkDocSortBtn" title="Upload & auto-sort documents for multiple vehicles using AI" onclick="openBulkDocSortModal()" style="border-color: rgba(99, 102, 241, 0.45); color: var(--primary); font-weight: 700;">
+          🤖 Bulk Doc Sort
+        </button>
+
         <button class="secondary-btn" id="viewToggleBtn" title="Toggle Card / Table View" onclick="toggleViewMode()">
           📋 Table View
         </button>
@@ -293,7 +297,16 @@
 
             <!-- Upload Documents Section -->
             <div class="form-group full-width" style="margin-top: 0.5rem;">
-              <label>Attach Documents / Photos</label>
+              <div class="doc-checklist-header">
+                <label style="margin: 0;">Attach Documents / Photos</label>
+                <span class="doc-checklist-summary" id="formDocChecklistSummary">0/7 Core Docs</span>
+              </div>
+
+              <!-- Quick Category Chips & Checklist -->
+              <div id="formCategoryChips" class="doc-category-chips"></div>
+              <div id="formActiveUploadHint" class="doc-active-upload-hint">
+                <span>Tap a category chip above to tag your next upload (or change per file below).</span>
+              </div>
               
               <!-- Stacked Mobile File Upload Buttons -->
               <div style="display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.5rem;">
@@ -357,11 +370,12 @@
         <div class="form-group" style="margin-top: 1rem;">
           <label for="cameraDocCategory">Document Category</label>
           <select id="cameraDocCategory">
-            <option value="RC">RC Copy</option>
+            <option value="RC">RC Book</option>
             <option value="Insurance">Insurance Policy</option>
             <option value="Fitness">Fitness Certificate</option>
             <option value="Tax">Tax Receipt</option>
             <option value="Permit">Permit Pass</option>
+            <option value="National Permit">National Permit</option>
             <option value="PUCC">PUCC Certificate</option>
             <option value="Other">Other Document</option>
           </select>
@@ -396,6 +410,9 @@
           </div>
         </div>
 
+        <!-- Document Checklist Summary Bar -->
+        <div id="docManagerChecklist" class="doc-checklist-bar"></div>
+
         <!-- Documents List -->
         <div id="docListContainer" class="doc-list-manager">
           <!-- Dynamically populated -->
@@ -403,7 +420,14 @@
 
         <!-- Add Additional Document inline -->
         <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
-          <h4 style="font-size: 0.9rem; margin-bottom: 0.6rem;">Upload Additional Documents</h4>
+          <div class="doc-checklist-header">
+            <h4 style="font-size: 0.9rem; margin: 0;">Upload Additional Documents</h4>
+            <span style="font-size: 0.72rem; color: var(--text-muted);">Select tag first</span>
+          </div>
+          <div id="extraDocCategoryChips" class="doc-category-chips"></div>
+          <div id="extraActiveUploadHint" class="doc-active-upload-hint">
+            <span>Tap a category above to tag new uploads.</span>
+          </div>
           <div style="display: flex; flex-direction: column; gap: 0.5rem;">
             <label class="mobile-upload-label" style="min-height: 48px;">
               📷 Add Photo via Camera
@@ -766,7 +790,66 @@
     </div>
   </div>
 
+  <!-- 9. Multi-Vehicle Smart Bulk Doc Sort Modal -->
+  <div class="modal-overlay" id="bulkDocSortModal">
+    <div class="modal-box" style="max-width: 680px;">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title" style="margin: 0;">🤖 Smart Bulk Doc Sort</h3>
+          <p style="font-size: 0.75rem; color: var(--text-muted); margin: 2px 0 0;">Upload mixed vehicle docs together — AI detects vehicles, categories & dates</p>
+        </div>
+        <button class="close-btn" id="closeBulkDocSortBtn" onclick="closeBulkDocSortModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.5rem; margin-bottom: 0.75rem;">
+          <label class="mobile-upload-label" style="min-height: 48px; font-size: 0.85rem;">
+            📁 Select Mixed Photos / PDFs
+            <input type="file" id="bulkDocFileInput" multiple accept="image/*,.pdf">
+          </label>
+          <label class="mobile-upload-label" style="min-height: 48px; font-size: 0.85rem;">
+            📷 Capture Doc Photo
+            <input type="file" id="bulkDocCameraInput" accept="image/*" capture="environment">
+          </label>
+        </div>
+
+        <!-- Scan Progress -->
+        <div id="bulkScanProgressWrap" style="display: none; margin-bottom: 0.9rem; padding: 0.75rem; border-radius: 8px; background: var(--bg-main); border: 1px solid var(--border-color);">
+          <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; font-weight: 700; margin-bottom: 0.45rem;">
+            <span id="bulkScanStatusText">Scanning documents...</span>
+            <span id="bulkScanPctText" style="color: var(--primary);">0%</span>
+          </div>
+          <div style="width: 100%; height: 7px; background: var(--bg-card); border-radius: 4px; overflow: hidden;">
+            <div id="bulkScanProgressBar" style="height: 100%; width: 0%; background: linear-gradient(90deg, var(--primary), #6366f1); transition: width 0.25s ease;"></div>
+          </div>
+        </div>
+
+        <!-- Toolbar when items loaded -->
+        <div id="bulkSortToolbar" style="display: none; justify-content: space-between; align-items: center; margin-bottom: 0.65rem; gap: 0.5rem; flex-wrap: wrap;">
+          <span id="bulkSortSummaryBadge" class="doc-checklist-summary">0 files ready</span>
+          <button type="button" class="secondary-btn" onclick="clearBulkSortItems()" style="padding: 0.3rem 0.65rem; font-size: 0.78rem;">🗑️ Clear All</button>
+        </div>
+
+        <!-- Scanned Items Preview List -->
+        <div id="bulkSortItemsList" class="bulk-sort-list">
+          <div style="text-align: center; padding: 2rem 1rem; color: var(--text-muted); border: 1px dashed var(--border-color); border-radius: 8px;">
+            <div style="font-size: 2rem; margin-bottom: 0.4rem;">📂✨</div>
+            <p style="font-size: 0.88rem; font-weight: 600; margin: 0;">Select photos or PDFs from any vehicles</p>
+            <p style="font-size: 0.76rem; margin: 0.35rem 0 0;">AI will scan each document, match it to the right vehicle, detect the category & expiry date, and let you review before saving.</p>
+          </div>
+        </div>
+
+        <!-- Modal Footer -->
+        <div style="margin-top: 1rem; display: flex; justify-content: flex-end; gap: 0.6rem; flex-wrap: wrap; border-top: 1px solid var(--border-color); padding-top: 0.85rem;">
+          <button type="button" class="secondary-btn" onclick="closeBulkDocSortModal()">Cancel</button>
+          <button type="button" class="primary-btn" id="saveBulkSortBtn" onclick="saveBulkSortedDocs()" disabled style="opacity: 0.5;">
+            💾 Save Matched Docs to Vehicles
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Main JavaScript App File -->
-  <script defer src="app.js?v=22"></script>
+  <script defer src="app.js?v=23"></script>
 </body>
 </html>

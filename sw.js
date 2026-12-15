@@ -1,5 +1,5 @@
-// Service Worker v25 - Cloudinary PDF View, Download & AI Scan
-const CACHE_NAME = 'vehicle-ex-v25';
+// Service Worker v26 - Category Docs, Checklist & Bulk Multi-Vehicle Doc Sort
+const CACHE_NAME = 'vehicle-ex-v26';
 const ASSETS = [
   './',
   './index.html',

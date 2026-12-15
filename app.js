@@ -175,6 +175,159 @@ const DOC_FIELDS = [
   { key: 'pucc', label: 'PUCC', isExpiry: true }
 ];
 
+// Standard Document Categories for Uploads, Checklists & Category-Aware AI Scan
+const DOC_CATEGORIES = [
+  { value: 'RC', label: 'RC Book', shortLabel: 'RC', fieldKey: 'regDate', core: true },
+  { value: 'Insurance', label: 'Insurance', shortLabel: 'Insurance', fieldKey: 'insuranceUpto', core: true },
+  { value: 'Fitness', label: 'Fitness (FC)', shortLabel: 'Fitness', fieldKey: 'fitnessUpto', core: true },
+  { value: 'Tax', label: 'Tax Receipt', shortLabel: 'Tax', fieldKey: 'taxUpto', core: true },
+  { value: 'Permit', label: 'Permit', shortLabel: 'Permit', fieldKey: 'permitUpto', core: true },
+  { value: 'National Permit', label: 'Nat. Permit', shortLabel: 'Nat. Permit', fieldKey: 'nationalPermit', core: true },
+  { value: 'PUCC', label: 'PUCC', shortLabel: 'PUCC', fieldKey: 'pucc', core: true },
+  { value: 'Other', label: 'Other Doc', shortLabel: 'Other', fieldKey: '', core: false }
+];
+
+let activeFormUploadCategory = '';
+let activeExtraUploadCategory = '';
+
+function normalizeDocCategory(cat) {
+  if (!cat) return '';
+  const raw = String(cat).trim();
+  const c = raw.toLowerCase();
+  if (!c || c === 'general' || c === 'document' || c === 'uploaded' || c === 'captured') return '';
+  if (c === 'rc' || c === 'rc book' || c === 'rc copy' || c.includes('registration')) return 'RC';
+  if (c.includes('insurance') || c.includes('policy')) return 'Insurance';
+  if (c.includes('fitness') || c === 'fc') return 'Fitness';
+  if (c.includes('tax')) return 'Tax';
+  if (c.includes('national permit') || c === 'np' || c.includes('nat. permit')) return 'National Permit';
+  if (c.includes('permit')) return 'Permit';
+  if (c.includes('pucc') || c.includes('pollution') || c.includes('emission')) return 'PUCC';
+  if (c === 'other' || c === 'other doc' || c === 'other document') return 'Other';
+  return raw;
+}
+
+function mapCategoryToFieldKey(cat) {
+  const norm = normalizeDocCategory(cat);
+  const found = DOC_CATEGORIES.find(c => c.value === norm);
+  return found ? found.fieldKey : '';
+}
+
+function mapDocTypeToCategory(docType) {
+  const norm = normalizeDocCategory(docType);
+  return norm || 'Other';
+}
+
+function buildCategorySelectOptionsHtml(currentCategory) {
+  const norm = normalizeDocCategory(currentCategory);
+  const isGeneric = !norm;
+  const isKnownStandard = DOC_CATEGORIES.some(c => c.value === norm);
+
+  let opts = `<option value="General" ${isGeneric ? 'selected' : ''}>-- Category --</option>`;
+  DOC_CATEGORIES.forEach(c => {
+    opts += `<option value="${escapeHtml(c.value)}" ${norm === c.value ? 'selected' : ''}>${escapeHtml(c.label)}</option>`;
+  });
+  if (norm && !isKnownStandard) {
+    opts += `<option value="${escapeHtml(norm)}" selected>${escapeHtml(norm)}</option>`;
+  }
+  return opts;
+}
+
+function getCoreDocPresenceSet(files) {
+  const present = new Set();
+  (files || []).forEach(f => {
+    const norm = normalizeDocCategory(f && f.category);
+    if (norm) present.add(norm);
+  });
+  return present;
+}
+
+function renderCategoryChipsUI({ containerId, hintId, summaryId, files, selectedCategory, clickFnName }) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  const presentSet = getCoreDocPresenceSet(files);
+  const coreCats = DOC_CATEGORIES.filter(c => c.core);
+  const presentCoreCount = coreCats.filter(c => presentSet.has(c.value)).length;
+
+  if (summaryId) {
+    const sumEl = document.getElementById(summaryId);
+    if (sumEl) {
+      sumEl.innerText = `${presentCoreCount}/${coreCats.length} Core Docs`;
+    }
+  }
+
+  let html = '';
+  DOC_CATEGORIES.forEach(c => {
+    const hasDoc = presentSet.has(c.value);
+    const isSel = selectedCategory === c.value;
+    let cls = 'doc-cat-chip';
+    if (hasDoc) cls += ' has-doc';
+    if (isSel) cls += ' selected-upload';
+    const icon = hasDoc ? '✅' : (isSel ? '📌' : '＋');
+    html += `<button type="button" class="${cls}" onclick="${clickFnName}('${c.value}')">${icon} ${escapeHtml(c.shortLabel)}</button>`;
+  });
+  container.innerHTML = html;
+
+  if (hintId) {
+    const hintEl = document.getElementById(hintId);
+    if (hintEl) {
+      if (selectedCategory) {
+        const catObj = DOC_CATEGORIES.find(c => c.value === selectedCategory);
+        const label = catObj ? catObj.label : selectedCategory;
+        hintEl.innerHTML = `<span>Uploading as: <strong style="color: var(--primary);">${escapeHtml(label)}</strong></span><button type="button" class="date-chip-btn" onclick="${clickFnName}('')">Clear Tag</button>`;
+      } else {
+        hintEl.innerHTML = `<span>Tap a category chip above to tag your next upload (or change per file below).</span>`;
+      }
+    }
+  }
+}
+
+function renderDocChecklistBar(containerId, files) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  const presentSet = getCoreDocPresenceSet(files);
+  let html = '';
+  DOC_CATEGORIES.filter(c => c.core).forEach(c => {
+    const hasDoc = presentSet.has(c.value);
+    html += `<span class="doc-check-pill ${hasDoc ? 'present' : 'missing'}">${hasDoc ? '✅' : '○'} ${escapeHtml(c.shortLabel)}</span>`;
+  });
+  container.innerHTML = html;
+}
+
+function selectFormUploadCategory(cat) {
+  activeFormUploadCategory = (activeFormUploadCategory === cat) ? '' : cat;
+  renderFormCategoryChips();
+}
+
+function renderFormCategoryChips() {
+  renderCategoryChipsUI({
+    containerId: 'formCategoryChips',
+    hintId: 'formActiveUploadHint',
+    summaryId: 'formDocChecklistSummary',
+    files: tempAttachedFiles,
+    selectedCategory: activeFormUploadCategory,
+    clickFnName: 'selectFormUploadCategory'
+  });
+}
+
+function selectExtraUploadCategory(cat) {
+  activeExtraUploadCategory = (activeExtraUploadCategory === cat) ? '' : cat;
+  renderExtraDocCategoryChips(currentDocManagerFilesCache);
+}
+
+let currentDocManagerFilesCache = [];
+function renderExtraDocCategoryChips(files) {
+  currentDocManagerFilesCache = files || [];
+  renderCategoryChipsUI({
+    containerId: 'extraDocCategoryChips',
+    hintId: 'extraActiveUploadHint',
+    summaryId: null,
+    files: currentDocManagerFilesCache,
+    selectedCategory: activeExtraUploadCategory,
+    clickFnName: 'selectExtraUploadCategory'
+  });
+}
+
 // ==================== APP INITIALIZATION ====================
 document.addEventListener('DOMContentLoaded', async () => {
   try {
@@ -775,6 +928,12 @@ function setupEventListeners() {
   const extraCamEl = document.getElementById('extraCameraInput');
   if (extraCamEl) extraCamEl.addEventListener('change', handleExtraFileInputChange);
 
+  // Bulk Multi-Vehicle Document Sorter Inputs
+  const bulkFileEl = document.getElementById('bulkDocFileInput');
+  if (bulkFileEl) bulkFileEl.addEventListener('change', handleBulkSortFileInput);
+  const bulkCamEl = document.getElementById('bulkDocCameraInput');
+  if (bulkCamEl) bulkCamEl.addEventListener('change', handleBulkSortFileInput);
+
   // Camera Scanner Modal Triggers
   document.getElementById('openCameraScannerBtn').addEventListener('click', openCameraModal);
   document.getElementById('takeSnapshotBtn').addEventListener('click', captureCameraSnapshot);
@@ -887,6 +1046,7 @@ function duplicateVehicle(id) {
 
 function openVehicleModal(vehicleToEdit = null) {
   tempAttachedFiles = [];
+  activeFormUploadCategory = '';
   const form = document.getElementById('vehicleForm');
   form.reset();
 
@@ -902,7 +1062,7 @@ function openVehicleModal(vehicleToEdit = null) {
     document.getElementById('nationalPermit').value = toDateInputValue(vehicleToEdit.nationalPermit);
     document.getElementById('pucc').value = toDateInputValue(vehicleToEdit.pucc);
     document.getElementById('gps').value = vehicleToEdit.gps || '';
-    tempAttachedFiles = vehicleToEdit.files ? [...vehicleToEdit.files] : [];
+    tempAttachedFiles = vehicleToEdit.files ? vehicleToEdit.files.map(f => ({ ...f })) : [];
   } else {
     currentEditingVehicleId = null;
     document.getElementById('vehicleModalTitle').innerText = 'Add Vehicle Record';
@@ -992,6 +1152,7 @@ async function handleSaveAndAddNext() {
   const savedNo = vehicleData.vehicleNo;
   document.getElementById('vehicleForm').reset();
   tempAttachedFiles = [];
+  activeFormUploadCategory = '';
   currentEditingVehicleId = null;
   updateFormFileCountText();
   renderFormAttachedPreview();
@@ -1041,7 +1202,7 @@ async function handleFileInputChange(e) {
       id: 'f_' + Date.now() + '_' + i + '_' + Math.random().toString(36).substr(2, 5),
       name: file.name,
       type: file.type,
-      category: 'General',
+      category: activeFormUploadCategory || 'General',
       url: fileUrl,
       data: fileUrl
     });
@@ -1138,8 +1299,9 @@ function updateFormFileCountText() {
   }
 }
 
-// Render visual thumbnail preview grid with individual remove buttons and click-to-view
+// Render visual thumbnail preview grid with category selector, remove button, and click-to-view
 function renderFormAttachedPreview() {
+  renderFormCategoryChips();
   const container = document.getElementById('formAttachedPreview');
   if (!container) return;
 
@@ -1153,6 +1315,7 @@ function renderFormAttachedPreview() {
     const fileSrc = f.url || f.data;
     const isPdf = isPdfFile(f, fileSrc);
     const isImg = isImageFile(f, fileSrc);
+    const normCat = normalizeDocCategory(f.category);
 
     let thumbContent = '';
     if (isImg) {
@@ -1177,17 +1340,26 @@ function renderFormAttachedPreview() {
     }
 
     html += `
-      <div style="position: relative; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; padding: 4px;">
+      <div style="position: relative; background: var(--bg-card); border: 1px solid ${normCat ? 'rgba(16, 185, 129, 0.45)' : 'var(--border-color)'}; border-radius: 8px; overflow: hidden; padding: 4px;">
         <div onclick="previewFormAttachedFile(${idx})" style="cursor: pointer;" title="Click to view file">
           ${thumbContent}
         </div>
-        <div style="font-size: 0.7rem; padding: 3px 4px 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); cursor: pointer;" onclick="previewFormAttachedFile(${idx})" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</div>
-        <button type="button" onclick="removeFormAttachedFile(${idx})" style="position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 50%; background: #ef4444; color: #ffffff; border: 2px solid #ffffff; font-size: 1.1rem; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; line-height: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.6); z-index: 20; touch-action: manipulation;" title="Remove this file">✕</button>
+        <div style="font-size: 0.68rem; padding: 3px 4px 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); cursor: pointer;" onclick="previewFormAttachedFile(${idx})" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</div>
+        <select class="doc-inline-cat-select ${normCat ? '' : 'unassigned'}" onchange="changeFormAttachedFileCategory(${idx}, this.value)" title="Select document category">
+          ${buildCategorySelectOptionsHtml(f.category)}
+        </select>
+        <button type="button" onclick="removeFormAttachedFile(${idx})" style="position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: 50%; background: #ef4444; color: #ffffff; border: 2px solid #ffffff; font-size: 1rem; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; line-height: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.6); z-index: 20; touch-action: manipulation;" title="Remove this file">✕</button>
       </div>
     `;
   });
 
   container.innerHTML = html;
+}
+
+function changeFormAttachedFileCategory(idx, newCat) {
+  if (!tempAttachedFiles[idx]) return;
+  tempAttachedFiles[idx].category = newCat || 'General';
+  renderFormAttachedPreview();
 }
 
 function previewFormAttachedFile(idx) {
@@ -1255,6 +1427,10 @@ function fileToBase64(file) {
 // ==================== LIVE CAMERA SCANNER ====================
 async function openCameraModal() {
   const modal = document.getElementById('cameraModal');
+  const camCatEl = document.getElementById('cameraDocCategory');
+  if (camCatEl && activeFormUploadCategory) {
+    camCatEl.value = activeFormUploadCategory;
+  }
   modal.classList.add('active');
   await startCameraStream();
 }
@@ -1335,6 +1511,7 @@ async function captureCameraSnapshot() {
 // ==================== DOCUMENT MANAGER (ADD/REMOVE/UPDATE/RENAME/PREVIEW) ====================
 async function openDocManagerModal(vehicleId) {
   currentDocManagerVehicleId = vehicleId;
+  activeExtraUploadCategory = '';
   const vehicle = await db.getVehicle(vehicleId);
   if (!vehicle) return;
 
@@ -1350,14 +1527,18 @@ function closeDocManagerModal() {
 }
 
 function renderDocList(vehicle) {
+  const files = vehicle.files || [];
+  renderDocChecklistBar('docManagerChecklist', files);
+  renderExtraDocCategoryChips(files);
+
   const container = document.getElementById('docListContainer');
-  if (!vehicle.files || vehicle.files.length === 0) {
-    container.innerHTML = `<p style="color: var(--text-muted); text-align: center; padding: 2rem 1rem;">No documents attached yet. Use buttons below to add photos.</p>`;
+  if (files.length === 0) {
+    container.innerHTML = `<p style="color: var(--text-muted); text-align: center; padding: 2rem 1rem;">No documents attached yet. Choose a category tag and add photos or PDFs below.</p>`;
     return;
   }
 
   let html = '';
-  vehicle.files.forEach((f, idx) => {
+  files.forEach((f, idx) => {
     const fileSrc = f.url || f.data;
     const isPdf = isPdfFile(f, fileSrc);
     const isImg = isImageFile(f, fileSrc);
@@ -1394,11 +1575,11 @@ function renderDocList(vehicle) {
 
           <div class="doc-details">
             <div class="doc-name" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</div>
-            <span class="doc-meta-badge" onclick="renameDocCategory('${f.id}')" title="Click to change category">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1.5"/></svg>
-              <span>${escapeHtml(f.category || 'Document')}</span>
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="opacity: 0.6;"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-            </span>
+            <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;">
+              <select class="doc-manager-cat-select" onchange="updateDocManagerFileCategory('${f.id}', this.value)" title="Change document category">
+                ${buildCategorySelectOptionsHtml(f.category)}
+              </select>
+            </div>
           </div>
         </div>
 
@@ -1452,7 +1633,7 @@ async function handleUploadExtraDoc() {
       id: 'f_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
       name: file.name,
       type: file.type,
-      category: 'Uploaded',
+      category: activeExtraUploadCategory || 'Uploaded',
       url: fileUrl,
       data: fileUrl
     });
@@ -1484,7 +1665,7 @@ async function handleExtraFileInputChange(e) {
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       if (noticeEl) {
-        noticeEl.innerText = `⚡ Uploading photo ${i + 1} of ${files.length}...`;
+        noticeEl.innerText = `⚡ Uploading file ${i + 1} of ${files.length}...`;
       }
       let fileUrl = '';
       try {
@@ -1499,7 +1680,7 @@ async function handleExtraFileInputChange(e) {
         id: 'f_' + Date.now() + '_' + i + '_' + Math.random().toString(36).substr(2, 5),
         name: file.name,
         type: file.type,
-        category: 'Document',
+        category: activeExtraUploadCategory || 'Document',
         url: fileUrl,
         data: fileUrl
       });
@@ -1528,20 +1709,17 @@ async function deleteDocFile(fileId) {
   renderDocList(vehicle);
 }
 
-async function renameDocCategory(fileId) {
+async function updateDocManagerFileCategory(fileId, newCat) {
   const vehicle = await db.getVehicle(currentDocManagerVehicleId);
   if (!vehicle) return;
 
-  const fileObj = vehicle.files.find(f => f.id === fileId);
+  const fileObj = (vehicle.files || []).find(f => f.id === fileId);
   if (!fileObj) return;
 
-  const newCat = prompt("Enter new document category (e.g., RC, Insurance, Photo):", fileObj.category || '');
-  if (newCat && newCat.trim() !== '') {
-    fileObj.category = newCat.trim();
-    await db.saveVehicle(vehicle);
-    await pushCurrentVehiclesToCloud();
-    renderDocList(vehicle);
-  }
+  fileObj.category = (newCat && newCat.trim()) ? newCat.trim() : 'Document';
+  await db.saveVehicle(vehicle);
+  await pushCurrentVehiclesToCloud();
+  renderDocList(vehicle);
 }
 
 // Function to share document via WhatsApp / Web Share API
@@ -2454,15 +2632,64 @@ async function compressImageForOcr(imageSrc, maxWidth = 1600) {
   });
 }
 
+function normalizePlateNo(str) {
+  return String(str || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
 // Match Indian registration plates (e.g. KL-07-CD-1234, MH-12-AB-1234, DL-01-A-9999)
 function detectVehicleNoFromText(text) {
   if (!text) return null;
-  const regex = /\b([A-Z]{2}[-\s]?[0-9]{1,2}[-\s]?[A-Z]{1,3}[-\s]?[0-9]{4})\b/i;
+  const regex = /\b([A-Z]{2}[-\s]?[0-9O]{1,2}[-\s]?[A-Z]{1,3}[-\s]?[0-9O]{4})\b/i;
   const match = regex.exec(text);
   if (match) {
     return match[1].toUpperCase().replace(/\s+/g, '-').replace(/--+/g, '-');
   }
   return null;
+}
+
+// Match extracted text/filename against existing fleet vehicles first, or return detected plate
+function findBestVehicleMatch(extractedText, fileName = '') {
+  const combinedText = `${extractedText || ''}\n${fileName || ''}`;
+  const normCombined = normalizePlateNo(combinedText);
+
+  // 1. Direct normalized substring check against user's existing vehicles (handles spaces/hyphens seamlessly)
+  let matchedBySubstring = null;
+  let longestNormLen = 0;
+  (vehicles || []).forEach(v => {
+    const nv = normalizePlateNo(v.vehicleNo);
+    if (nv.length >= 6 && normCombined.includes(nv) && nv.length > longestNormLen) {
+      matchedBySubstring = v;
+      longestNormLen = nv.length;
+    }
+  });
+  if (matchedBySubstring) {
+    return { vehicle: matchedBySubstring, detectedNo: matchedBySubstring.vehicleNo, matchType: 'exact' };
+  }
+
+  // 2. Regex candidate extraction (fixing common OCR 'O' -> '0' in numeric plate segments)
+  const plateRegex = /\b([A-Z]{2})[-\s\.]?([0-9O]{1,2})[-\s\.]?([A-Z0-9]{1,3})[-\s\.]?([0-9O]{4})\b/gi;
+  const candidates = [];
+  let m;
+  while ((m = plateRegex.exec(combinedText)) !== null) {
+    const st = m[1].toUpperCase();
+    const rto = m[2].toUpperCase().replace(/O/g, '0');
+    const series = m[3].toUpperCase();
+    const num = m[4].toUpperCase().replace(/O/g, '0');
+    const formatted = `${st}-${rto}-${series}-${num}`;
+    const normCand = `${st}${rto}${series}${num}`;
+
+    const matchedVeh = (vehicles || []).find(v => normalizePlateNo(v.vehicleNo) === normCand);
+    if (matchedVeh) {
+      return { vehicle: matchedVeh, detectedNo: matchedVeh.vehicleNo, matchType: 'exact' };
+    }
+    candidates.push(formatted);
+  }
+
+  if (candidates.length > 0) {
+    return { vehicle: null, detectedNo: candidates[0], matchType: 'new' };
+  }
+
+  return { vehicle: null, detectedNo: null, matchType: 'none' };
 }
 
 function detectDocumentTypeFromText(text) {
@@ -2472,12 +2699,13 @@ function detectDocumentTypeFromText(text) {
   if (t.includes('certificate of fitness') || t.includes('fitness certificate') || t.includes('form 38')) return 'Fitness Certificate';
   if (t.includes('insurance') || t.includes('policy schedule') || t.includes('certificate of insurance') || t.includes('motor vehicle insurance')) return 'Insurance Policy';
   if (t.includes('tax receipt') || t.includes('motor vehicle tax') || t.includes('mv tax') || t.includes('road tax')) return 'Tax Receipt';
-  if (t.includes('national permit') || t.includes('goods carriage permit') || t.includes('all india tourist permit') || t.includes('form 48') || t.includes('permit certificate')) return 'Permit';
+  if (t.includes('national permit') || t.includes('authorization certificate') || t.includes('np valid') || t.includes('all india permit')) return 'National Permit';
+  if (t.includes('goods carriage permit') || t.includes('all india tourist permit') || t.includes('form 48') || t.includes('permit certificate') || t.includes('contract carriage permit') || t.includes('stage carriage permit')) return 'Permit';
   if (t.includes('pollution') || t.includes('emission') || t.includes('pucc') || t.includes('puc certificate')) return 'PUCC';
   return null;
 }
 
-function extractDatesFromText(text, docType = '', fileName = '') {
+function extractDatesFromText(text, docType = '', fileName = '', fileCategory = '') {
   if (!text) return [];
   const dates = [];
   const addedSet = new Set();
@@ -2491,11 +2719,13 @@ function extractDatesFromText(text, docType = '', fileName = '') {
         if (!addedSet.has(dateStr)) {
           addedSet.add(dateStr);
 
-          // Examine context (60 chars before and after) to guess the field
+          // Examine label immediately preceding the date first, then full surrounding context
+          const beforeStart = Math.max(0, matchIndex - 45);
+          const beforeSnippet = text.substring(beforeStart, matchIndex);
           const contextStart = Math.max(0, matchIndex - 60);
           const contextEnd = Math.min(text.length, matchIndex + 60);
           const contextSnippet = text.substring(contextStart, contextEnd);
-          const suggestedField = guessFieldFromContext(contextSnippet, docType, fileName);
+          const suggestedField = guessFieldFromContext(beforeSnippet, contextSnippet, docType, fileName, fileCategory);
 
           dates.push({ dateStr, dateLabel, raw: raw.trim(), suggestedField });
         }
@@ -2503,15 +2733,61 @@ function extractDatesFromText(text, docType = '', fileName = '') {
     }
   }
 
-  function guessFieldFromContext(snippet, dType, fName) {
-    const s = (snippet || '').toLowerCase();
-    if (s.includes('fitness') || s.includes('fc valid') || s.includes('fitness upto') || s.includes('fit upto') || s.includes('validity of fc')) return 'fitnessUpto';
-    if (s.includes('insurance') || s.includes('policy period') || s.includes('insured upto') || s.includes('period of insurance') || s.includes('policy upto')) return 'insuranceUpto';
-    if (s.includes('tax') || s.includes('mv tax') || s.includes('tax upto') || s.includes('tax paid upto') || s.includes('road tax')) return 'taxUpto';
-    if (s.includes('national permit') || s.includes('np valid') || s.includes('auth valid') || s.includes('authorization upto')) return 'nationalPermit';
-    if (s.includes('permit') || s.includes('carriage permit') || s.includes('permit upto') || s.includes('permit valid')) return 'permitUpto';
-    if (s.includes('pucc') || s.includes('pollution') || s.includes('emission') || s.includes('puc upto') || s.includes('puc valid')) return 'pucc';
-    if (s.includes('registration date') || s.includes('date of reg') || s.includes('regn date') || s.includes('reg. date')) return 'regDate';
+  function matchSnippetKeywords(str, pickClosestToEnd = false) {
+    const s = (str || '').toLowerCase();
+    const rules = [
+      { key: 'regDate', phrases: ['registration date', 'date of reg', 'regn date', 'reg. date', 'reg date'] },
+      { key: 'fitnessUpto', phrases: ['fitness valid upto', 'validity of fc', 'fitness upto', 'fit upto', 'fc valid', 'fitness'] },
+      { key: 'insuranceUpto', phrases: ['period of insurance', 'insured upto', 'policy period', 'policy upto', 'insurance'] },
+      { key: 'taxUpto', phrases: ['tax paid upto', 'motor vehicle tax', 'mv tax', 'road tax', 'tax upto', 'tax'] },
+      { key: 'nationalPermit', phrases: ['national permit', 'authorization upto', 'auth valid', 'np valid'] },
+      { key: 'permitUpto', phrases: ['carriage permit', 'permit valid', 'permit upto', 'permit'] },
+      { key: 'pucc', phrases: ['pollution', 'emission', 'puc certificate', 'puc upto', 'puc valid', 'pucc'] }
+    ];
+
+    if (!pickClosestToEnd) {
+      for (const r of rules) {
+        if (r.phrases.some(p => s.includes(p))) return r.key;
+      }
+      return '';
+    }
+
+    let bestKey = '';
+    let bestEndPos = -1;
+    for (const r of rules) {
+      for (const p of r.phrases) {
+        const idx = s.lastIndexOf(p);
+        if (idx !== -1) {
+          const endPos = idx + p.length;
+          if (endPos > bestEndPos) {
+            bestEndPos = endPos;
+            bestKey = r.key;
+          }
+        }
+      }
+    }
+    return bestKey;
+  }
+
+  function guessFieldFromContext(beforeSnip, fullSnip, dType, fName, fCat) {
+    const normCat = normalizeDocCategory(fCat);
+
+    // If user explicitly tagged a specific category (e.g. Insurance, Fitness, Tax, PUCC), prioritize it!
+    if (normCat && normCat !== 'Other') {
+      if (normCat === 'RC') {
+        const prefixHit = matchSnippetKeywords(beforeSnip, true);
+        if (prefixHit) return prefixHit;
+        return 'regDate';
+      }
+      const mapped = mapCategoryToFieldKey(normCat);
+      if (mapped) return mapped;
+    }
+
+    const beforeHit = matchSnippetKeywords(beforeSnip, true);
+    if (beforeHit) return beforeHit;
+
+    const fullHit = matchSnippetKeywords(fullSnip, false);
+    if (fullHit) return fullHit;
 
     const fallback = `${dType || ''} ${fName || ''}`.toLowerCase();
     if (fallback.includes('fitness') || fallback.includes('fc')) return 'fitnessUpto';
@@ -2666,7 +2942,7 @@ async function scanSingleDocument(file, onProgress) {
   }
 
   const docType = detectDocumentTypeFromText(extractedText);
-  const dates = extractDatesFromText(extractedText, docType, file.name || '');
+  const dates = extractDatesFromText(extractedText, docType, file.name || '', file.category || '');
   const vehicleNo = detectVehicleNoFromText(extractedText);
 
   return { text: extractedText, dates, docType, vehicleNo };
@@ -2703,6 +2979,7 @@ async function runAiScanWorkflow(filesToScan, isFormMode = false, targetVehicle 
   if (progressBar) progressBar.style.width = '10%';
 
   let allExtractedDates = [];
+  let categoryUpdatedCount = 0;
   const totalFiles = validFiles.length;
 
   try {
@@ -2718,22 +2995,43 @@ async function runAiScanWorkflow(filesToScan, isFormMode = false, targetVehicle 
         if (statusText && msg) statusText.innerText = `Doc ${i + 1}/${totalFiles}: ${msg}`;
       });
 
+      // Auto-tag untagged files if AI detected a specific document type
+      const existingNormCat = normalizeDocCategory(file.category);
+      if (!existingNormCat && scanResult.docType) {
+        const autoCat = mapDocTypeToCategory(scanResult.docType);
+        if (autoCat && autoCat !== 'Other') {
+          file.category = autoCat;
+          categoryUpdatedCount++;
+        }
+      }
+
       if (!currentDetectedVehicleNo && scanResult.vehicleNo) {
         currentDetectedVehicleNo = scanResult.vehicleNo;
       }
 
+      const activeNormCat = normalizeDocCategory(file.category);
       scanResult.dates.forEach(d => {
         let displayName = file.name || `Document ${i + 1}`;
-        if (scanResult.docType) {
+        if (activeNormCat) {
+          displayName = `${activeNormCat} (${displayName})`;
+        } else if (scanResult.docType) {
           displayName = `${scanResult.docType} (${displayName})`;
-        } else if (file.category && file.category !== 'General') {
-          displayName = `${file.category} (${displayName})`;
         }
         allExtractedDates.push({
           sourceName: displayName,
           ...d
         });
       });
+    }
+
+    if (categoryUpdatedCount > 0) {
+      if (isFormMode) {
+        renderFormAttachedPreview();
+      } else if (targetVehicle) {
+        await db.saveVehicle(targetVehicle);
+        await pushCurrentVehiclesToCloud();
+        renderDocList(targetVehicle);
+      }
     }
 
     if (progressBar) progressBar.style.width = '100%';
@@ -4165,6 +4463,400 @@ async function checkAndAutoSendDailyAlerts() {
     console.warn('Auto alert check notice:', err);
   } finally {
     isCheckingDailyAlerts = false;
+  }
+}
+
+// ==================== MULTI-VEHICLE SMART BULK DOC SORT ====================
+let bulkSortItems = [];
+
+function openBulkDocSortModal() {
+  const modal = document.getElementById('bulkDocSortModal');
+  if (!modal) return;
+  renderBulkSortItems();
+  modal.classList.add('active');
+}
+
+function closeBulkDocSortModal() {
+  const modal = document.getElementById('bulkDocSortModal');
+  if (modal) modal.classList.remove('active');
+}
+
+function clearBulkSortItems() {
+  bulkSortItems = [];
+  renderBulkSortItems();
+}
+
+function pickDefaultDateForBulkItem(dates, category) {
+  if (!dates || dates.length === 0) return '';
+  const sorted = [...dates].sort((a, b) => a.dateStr.localeCompare(b.dateStr));
+  if (normalizeDocCategory(category) === 'RC') {
+    return sorted[0].dateStr;
+  }
+  return sorted[sorted.length - 1].dateStr;
+}
+
+async function handleBulkSortFileInput(e) {
+  const files = e.target.files;
+  if (!files || files.length === 0) return;
+
+  const progressWrap = document.getElementById('bulkScanProgressWrap');
+  const statusEl = document.getElementById('bulkScanStatusText');
+  const pctEl = document.getElementById('bulkScanPctText');
+  const barEl = document.getElementById('bulkScanProgressBar');
+  const saveBtn = document.getElementById('saveBulkSortBtn');
+
+  if (progressWrap) progressWrap.style.display = 'block';
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.style.opacity = '0.5'; }
+
+  const total = files.length;
+  for (let i = 0; i < total; i++) {
+    const file = files[i];
+    const basePct = Math.round((i / total) * 100);
+    if (statusEl) statusEl.innerText = `Reading file ${i + 1} of ${total}: ${file.name}`;
+    if (pctEl) pctEl.innerText = `${basePct}%`;
+    if (barEl) barEl.style.width = `${Math.max(8, basePct)}%`;
+
+    const isPdf = isPdfFile(file, file.name);
+    let previewSrc = '';
+    try {
+      previewSrc = await fileToBase64(file);
+    } catch (readErr) {
+      console.warn('File preview read notice:', readErr);
+      continue;
+    }
+
+    let scanRes = { text: '', dates: [], docType: null, vehicleNo: null };
+    try {
+      scanRes = await scanSingleDocument(
+        { name: file.name, type: file.type, data: previewSrc, category: '' },
+        (frac, msg) => {
+          const curPct = Math.round(((i + frac) / total) * 100);
+          if (pctEl) pctEl.innerText = `${curPct}%`;
+          if (barEl) barEl.style.width = `${curPct}%`;
+          if (statusEl && msg) statusEl.innerText = `File ${i + 1}/${total}: ${msg}`;
+        }
+      );
+    } catch (scanErr) {
+      console.warn('Bulk scan OCR notice for', file.name, scanErr);
+    }
+
+    const match = findBestVehicleMatch(scanRes.text, file.name);
+    const detectedCat = scanRes.docType ? mapDocTypeToCategory(scanRes.docType) : 'Other';
+    const defaultDate = pickDefaultDateForBulkItem(scanRes.dates, detectedCat);
+    const fieldKey = mapCategoryToFieldKey(detectedCat);
+
+    let targetSelection = '';
+    if (match.vehicle) {
+      targetSelection = String(match.vehicle.id);
+    } else if (match.detectedNo) {
+      targetSelection = `__CREATE__:${match.detectedNo}`;
+    }
+
+    bulkSortItems.push({
+      id: 'bs_' + Date.now() + '_' + i + '_' + Math.random().toString(36).substr(2, 5),
+      rawFile: file,
+      previewSrc,
+      name: file.name,
+      type: file.type || (isPdf ? 'application/pdf' : 'image/jpeg'),
+      isPdf,
+      matchType: match.matchType,
+      detectedVehicleNo: match.detectedNo,
+      targetSelection,
+      category: detectedCat,
+      detectedDates: scanRes.dates || [],
+      selectedDateStr: defaultDate,
+      updateExpiryDate: Boolean(defaultDate && fieldKey)
+    });
+  }
+
+  if (barEl) barEl.style.width = '100%';
+  if (pctEl) pctEl.innerText = '100%';
+  if (statusEl) statusEl.innerText = 'Scan complete! Review & save below.';
+  setTimeout(() => {
+    if (progressWrap) progressWrap.style.display = 'none';
+  }, 900);
+
+  e.target.value = '';
+  renderBulkSortItems();
+}
+
+function renderBulkSortItems() {
+  const container = document.getElementById('bulkSortItemsList');
+  const toolbar = document.getElementById('bulkSortToolbar');
+  const badge = document.getElementById('bulkSortSummaryBadge');
+  const saveBtn = document.getElementById('saveBulkSortBtn');
+  if (!container) return;
+
+  if (bulkSortItems.length === 0) {
+    if (toolbar) toolbar.style.display = 'none';
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.style.opacity = '0.5'; }
+    container.innerHTML = `
+      <div style="text-align: center; padding: 2rem 1rem; color: var(--text-muted); border: 1px dashed var(--border-color); border-radius: 8px;">
+        <div style="font-size: 2rem; margin-bottom: 0.4rem;">📂✨</div>
+        <p style="font-size: 0.88rem; font-weight: 600; margin: 0;">Select photos or PDFs from any vehicles</p>
+        <p style="font-size: 0.76rem; margin: 0.35rem 0 0;">AI will scan each document, match it to the right vehicle, detect the category & expiry date, and let you review before saving.</p>
+      </div>
+    `;
+    return;
+  }
+
+  if (toolbar) toolbar.style.display = 'flex';
+  const sortedVehicles = [...(vehicles || [])].sort((a, b) => (a.vehicleNo || '').localeCompare(b.vehicleNo || ''));
+  const readyCount = bulkSortItems.filter(it => it.targetSelection && it.targetSelection !== '__SKIP__').length;
+  if (badge) badge.innerText = `${readyCount} of ${bulkSortItems.length} doc(s) ready to save`;
+  if (saveBtn) {
+    saveBtn.disabled = readyCount === 0;
+    saveBtn.style.opacity = readyCount === 0 ? '0.5' : '1';
+  }
+
+  let html = '';
+  bulkSortItems.forEach((item, idx) => {
+    let cardClass = 'unmatched';
+    let statusBadgeHtml = `<span class="status-badge expiring" style="font-size: 0.68rem; padding: 0.15rem 0.5rem;">⚠️ Select Vehicle</span>`;
+    if (item.targetSelection === '__SKIP__') {
+      cardClass = '';
+      statusBadgeHtml = `<span class="status-badge" style="font-size: 0.68rem; padding: 0.15rem 0.5rem; background: var(--bg-main); color: var(--text-muted);">⏭️ Skipped</span>`;
+    } else if (item.targetSelection && item.targetSelection.startsWith('__CREATE__:')) {
+      cardClass = 'new-vehicle';
+      const newNo = item.targetSelection.replace('__CREATE__:', '');
+      statusBadgeHtml = `<span class="status-badge" style="font-size: 0.68rem; padding: 0.15rem 0.5rem; background: rgba(59, 130, 246, 0.15); color: var(--primary);">🆕 Create Vehicle: ${escapeHtml(newNo)}</span>`;
+    } else if (item.targetSelection) {
+      cardClass = 'matched';
+      const matchedV = sortedVehicles.find(v => String(v.id) === String(item.targetSelection));
+      statusBadgeHtml = `<span class="status-badge valid" style="font-size: 0.68rem; padding: 0.15rem 0.5rem;">✅ Matched: ${escapeHtml(matchedV ? matchedV.vehicleNo : item.detectedVehicleNo || '')}</span>`;
+    }
+
+    const thumbHtml = item.isPdf
+      ? `<div style="display:flex; flex-direction:column; align-items:center; color:#ef4444;"><span style="font-size:1.35rem; line-height:1;">📄</span><span style="font-size:0.55rem; font-weight:800;">PDF</span></div>`
+      : `<img src="${item.previewSrc}" alt="${escapeHtml(item.name)}">`;
+
+    let vehOpts = `<option value="" ${!item.targetSelection ? 'selected' : ''}>-- Select Vehicle --</option>`;
+    if (item.detectedVehicleNo && !sortedVehicles.some(v => normalizePlateNo(v.vehicleNo) === normalizePlateNo(item.detectedVehicleNo))) {
+      const createVal = `__CREATE__:${item.detectedVehicleNo}`;
+      vehOpts += `<option value="${escapeHtml(createVal)}" ${item.targetSelection === createVal ? 'selected' : ''}>➕ New Vehicle: ${escapeHtml(item.detectedVehicleNo)}</option>`;
+    }
+    sortedVehicles.forEach(v => {
+      vehOpts += `<option value="${v.id}" ${String(item.targetSelection) === String(v.id) ? 'selected' : ''}>🚗 ${escapeHtml(v.vehicleNo)}</option>`;
+    });
+    vehOpts += `<option value="__SKIP__" ${item.targetSelection === '__SKIP__' ? 'selected' : ''}>⏭️ Skip This File</option>`;
+
+    let catOpts = '';
+    DOC_CATEGORIES.forEach(c => {
+      catOpts += `<option value="${escapeHtml(c.value)}" ${item.category === c.value ? 'selected' : ''}>${escapeHtml(c.label)}</option>`;
+    });
+
+    const datePillsHtml = (item.detectedDates || []).map(d =>
+      `<button type="button" class="bulk-date-pill ${item.selectedDateStr === d.dateStr ? 'active' : ''}" onclick="setBulkItemDate(${idx}, '${d.dateStr}')">${d.dateLabel}</button>`
+    ).join('');
+
+    const mappedField = mapCategoryToFieldKey(item.category);
+
+    html += `
+      <div class="bulk-sort-card ${cardClass}">
+        <div class="bulk-sort-top">
+          <div class="bulk-sort-thumb" onclick="previewBulkSortItem(${idx})" title="Tap to preview document">
+            ${thumbHtml}
+            <div class="doc-thumb-hover-overlay">🔍</div>
+          </div>
+          <div style="flex: 1; min-width: 0;">
+            <div style="font-size: 0.85rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
+            <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-top: 4px;">
+              ${statusBadgeHtml}
+              <button type="button" class="date-chip-btn" onclick="previewBulkSortItem(${idx})">👁️ Preview</button>
+            </div>
+          </div>
+          <button type="button" class="doc-action-btn btn-delete" onclick="removeBulkSortItem(${idx})" title="Remove" style="padding: 0.35rem 0.55rem;">✕</button>
+        </div>
+
+        <div class="bulk-sort-fields">
+          <div class="bulk-sort-field">
+            <label>Target Vehicle</label>
+            <select onchange="updateBulkItemField(${idx}, 'targetSelection', this.value)">${vehOpts}</select>
+          </div>
+          <div class="bulk-sort-field">
+            <label>Document Category</label>
+            <select onchange="updateBulkItemCategory(${idx}, this.value)">${catOpts}</select>
+          </div>
+          <div class="bulk-sort-field">
+            <label style="display:flex; justify-content:space-between; align-items:center;">
+              <span>${mappedField === 'regDate' ? 'Reg. Date' : 'Expiry Date'}</span>
+              ${mappedField ? `<label style="display:inline-flex; align-items:center; gap:3px; cursor:pointer; text-transform:none; font-size:0.7rem; color:var(--primary);"><input type="checkbox" ${item.updateExpiryDate ? 'checked' : ''} onchange="updateBulkItemField(${idx}, 'updateExpiryDate', this.checked)"> Update</label>` : ''}
+            </label>
+            <input type="date" value="${escapeHtml(item.selectedDateStr || '')}" onchange="updateBulkItemField(${idx}, 'selectedDateStr', this.value)">
+            ${datePillsHtml ? `<div class="bulk-date-pills">${datePillsHtml}</div>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  });
+
+  container.innerHTML = html;
+}
+
+function previewBulkSortItem(idx) {
+  const item = bulkSortItems[idx];
+  if (!item) return;
+  openLightboxWithFile(item.name, item.previewSrc, item.type);
+}
+
+function removeBulkSortItem(idx) {
+  bulkSortItems.splice(idx, 1);
+  renderBulkSortItems();
+}
+
+function updateBulkItemField(idx, field, val) {
+  if (!bulkSortItems[idx]) return;
+  bulkSortItems[idx][field] = val;
+  if (field === 'selectedDateStr') {
+    const hasField = Boolean(mapCategoryToFieldKey(bulkSortItems[idx].category));
+    if (val && hasField) bulkSortItems[idx].updateExpiryDate = true;
+  }
+  renderBulkSortItems();
+}
+
+function updateBulkItemCategory(idx, newCat) {
+  if (!bulkSortItems[idx]) return;
+  bulkSortItems[idx].category = newCat;
+  const fieldKey = mapCategoryToFieldKey(newCat);
+  if (!bulkSortItems[idx].selectedDateStr && bulkSortItems[idx].detectedDates.length > 0) {
+    bulkSortItems[idx].selectedDateStr = pickDefaultDateForBulkItem(bulkSortItems[idx].detectedDates, newCat);
+  }
+  bulkSortItems[idx].updateExpiryDate = Boolean(fieldKey && bulkSortItems[idx].selectedDateStr);
+  renderBulkSortItems();
+}
+
+function setBulkItemDate(idx, dateStr) {
+  if (!bulkSortItems[idx]) return;
+  bulkSortItems[idx].selectedDateStr = dateStr;
+  bulkSortItems[idx].updateExpiryDate = Boolean(mapCategoryToFieldKey(bulkSortItems[idx].category));
+  renderBulkSortItems();
+}
+
+async function saveBulkSortedDocs() {
+  const missingTarget = bulkSortItems.find(it => !it.targetSelection);
+  if (missingTarget) {
+    alert(`Please select a Target Vehicle (or choose Skip/Remove) for "${missingTarget.name}".`);
+    return;
+  }
+
+  const itemsToSave = bulkSortItems.filter(it => it.targetSelection && it.targetSelection !== '__SKIP__');
+  if (itemsToSave.length === 0) {
+    alert('No documents selected to save.');
+    return;
+  }
+
+  const saveBtn = document.getElementById('saveBulkSortBtn');
+  const progressWrap = document.getElementById('bulkScanProgressWrap');
+  const statusEl = document.getElementById('bulkScanStatusText');
+  const pctEl = document.getElementById('bulkScanPctText');
+  const barEl = document.getElementById('bulkScanProgressBar');
+
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.innerText = '⏳ Saving & Uploading...'; }
+  if (progressWrap) progressWrap.style.display = 'block';
+
+  const touchedVehicles = new Map();
+  const createdByPlate = new Map();
+  let savedDocsCount = 0;
+  let updatedDatesCount = 0;
+
+  try {
+    for (let i = 0; i < itemsToSave.length; i++) {
+      const item = itemsToSave[i];
+      const pct = Math.round(((i + 0.5) / itemsToSave.length) * 100);
+      if (statusEl) statusEl.innerText = `Uploading & saving ${i + 1}/${itemsToSave.length}: ${item.name}`;
+      if (pctEl) pctEl.innerText = `${pct}%`;
+      if (barEl) barEl.style.width = `${pct}%`;
+
+      let fileUrl = '';
+      try {
+        const uploadRes = await uploadToCloudinary(item.rawFile);
+        fileUrl = uploadRes.url;
+      } catch (uploadErr) {
+        console.warn('Bulk save Cloudinary fallback to local data:', uploadErr);
+        fileUrl = item.previewSrc;
+      }
+
+      let vehicle = null;
+      if (item.targetSelection.startsWith('__CREATE__:')) {
+        const rawPlate = item.targetSelection.replace('__CREATE__:', '').trim().toUpperCase();
+        const normPlate = normalizePlateNo(rawPlate);
+        if (createdByPlate.has(normPlate)) {
+          vehicle = createdByPlate.get(normPlate);
+        } else {
+          vehicle = {
+            vehicleNo: rawPlate,
+            regDate: '',
+            fitnessUpto: '',
+            insuranceUpto: '',
+            taxUpto: '',
+            permitUpto: '',
+            nationalPermit: '',
+            pucc: '',
+            gps: '',
+            files: []
+          };
+          createdByPlate.set(normPlate, vehicle);
+        }
+      } else {
+        const vid = Number(item.targetSelection);
+        if (touchedVehicles.has(vid)) {
+          vehicle = touchedVehicles.get(vid);
+        } else {
+          vehicle = await db.getVehicle(vid);
+        }
+      }
+
+      if (!vehicle) continue;
+      if (!Array.isArray(vehicle.files)) vehicle.files = [];
+
+      vehicle.files.push({
+        id: 'f_' + Date.now() + '_' + i + '_' + Math.random().toString(36).substr(2, 5),
+        name: item.name,
+        type: item.type,
+        category: item.category || 'Other',
+        url: fileUrl,
+        data: fileUrl
+      });
+      savedDocsCount++;
+
+      if (item.updateExpiryDate && item.selectedDateStr) {
+        const fieldKey = mapCategoryToFieldKey(item.category);
+        if (fieldKey) {
+          vehicle[fieldKey] = fieldKey === 'regDate'
+            ? item.selectedDateStr
+            : formatExpiryDateWithDefaultTime(item.selectedDateStr);
+          updatedDatesCount++;
+        }
+      }
+
+      if (vehicle.id) {
+        touchedVehicles.set(vehicle.id, vehicle);
+      }
+    }
+
+    const allToPersist = [...touchedVehicles.values(), ...createdByPlate.values()];
+    for (const v of allToPersist) {
+      await db.saveVehicle(v, true);
+    }
+    await pushCurrentVehiclesToCloud();
+
+    if (barEl) barEl.style.width = '100%';
+    if (pctEl) pctEl.innerText = '100%';
+
+    bulkSortItems = [];
+    closeBulkDocSortModal();
+    await loadVehicles();
+
+    alert(`✅ Saved ${savedDocsCount} document(s) across ${allToPersist.length} vehicle(s)` + (updatedDatesCount > 0 ? ` and updated ${updatedDatesCount} expiry date(s)!` : '!'));
+  } catch (err) {
+    console.error('Save bulk sorted docs error:', err);
+    alert('❌ Error saving documents: ' + err.message);
+  } finally {
+    if (progressWrap) progressWrap.style.display = 'none';
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.innerText = '💾 Save Matched Docs to Vehicles';
+    }
   }
 }
 
