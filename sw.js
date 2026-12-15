@@ -1,5 +1,5 @@
-// Service Worker v26 - Category Docs, Checklist & Bulk Multi-Vehicle Doc Sort
-const CACHE_NAME = 'vehicle-ex-v26';
+// Service Worker v27 - Bulk Doc Thumbnail Fix & Cache Bust
+const CACHE_NAME = 'vehicle-ex-v27';
 const ASSETS = [
   './',
   './index.html',

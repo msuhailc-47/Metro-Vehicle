@@ -1545,7 +1545,7 @@ function renderDocList(vehicle) {
 
     let thumbHtml = '';
     if (isImg) {
-      thumbHtml = `<img src="${fileSrc}" class="doc-thumb" alt="${escapeHtml(f.name)}">`;
+      thumbHtml = `<img src="${fileSrc}" class="doc-thumb" alt="${escapeHtml(f.name)}" style="width: 100%; height: 100%; object-fit: cover; display: block;">`;
     } else if (isPdf) {
       if (isCloudinaryPdf(f, fileSrc)) {
         const thumbUrl = getCloudinaryPdfPageUrl(fileSrc, 1, 240);
@@ -4627,8 +4627,8 @@ function renderBulkSortItems() {
     }
 
     const thumbHtml = item.isPdf
-      ? `<div style="display:flex; flex-direction:column; align-items:center; color:#ef4444;"><span style="font-size:1.35rem; line-height:1;">📄</span><span style="font-size:0.55rem; font-weight:800;">PDF</span></div>`
-      : `<img src="${item.previewSrc}" alt="${escapeHtml(item.name)}">`;
+      ? `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; width:56px; height:56px; color:#ef4444;"><span style="font-size:1.35rem; line-height:1;">📄</span><span style="font-size:0.55rem; font-weight:800;">PDF</span></div>`
+      : `<img src="${item.previewSrc}" alt="${escapeHtml(item.name)}" style="width: 56px; height: 56px; object-fit: cover; display: block;">`;
 
     let vehOpts = `<option value="" ${!item.targetSelection ? 'selected' : ''}>-- Select Vehicle --</option>`;
     if (item.detectedVehicleNo && !sortedVehicles.some(v => normalizePlateNo(v.vehicleNo) === normalizePlateNo(item.detectedVehicleNo))) {
@@ -4654,7 +4654,7 @@ function renderBulkSortItems() {
     html += `
       <div class="bulk-sort-card ${cardClass}">
         <div class="bulk-sort-top">
-          <div class="bulk-sort-thumb" onclick="previewBulkSortItem(${idx})" title="Tap to preview document">
+          <div class="bulk-sort-thumb" style="width: 56px; height: 56px; min-width: 56px; max-width: 56px; max-height: 56px; border-radius: 8px; overflow: hidden; flex-shrink: 0; position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer;" onclick="previewBulkSortItem(${idx})" title="Tap to preview document">
             ${thumbHtml}
             <div class="doc-thumb-hover-overlay">🔍</div>
           </div>
